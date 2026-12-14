@@ -59,6 +59,9 @@ def create_app():
         mongo = MongoClient(uri, serverSelectionTimeoutMS=5000)
         db = mongo[os.getenv("MONGODB_DB", "synapse_health_ai")]
     app.extensions["mongo_db"] = db
+    if db is not None:
+        # Enforce one account per normalized email address.
+        db.users.create_index("email", unique=True, name="email_unique")
 
     def collection(name):
         if db is None:
@@ -80,9 +83,9 @@ def create_app():
     def register():
         data = request.get_json(silent=True) or {}
         name, email, password = (str(data.get(k, "")).strip() for k in ("name", "email", "password"))
-        role = data.get("role", "patient")
-        if not name or "@" not in email or len(password) < 10 or role not in ("patient", "doctor"):
-            return jsonify({"error": "Provide name, valid email, password (10+ characters), and patient/doctor role."}), 400
+        role = "patient"
+        if not name or "@" not in email or len(password) < 10 :
+            return jsonify({"error": "Provide name, valid email, password (at least 10 characters)."}), 400
         users = collection("users")
         normalized = email.lower()
         if users.find_one({"email": normalized}):
@@ -153,13 +156,23 @@ def create_app():
     def book_appointment():
         data = request.get_json(silent=True) or {}
         doctor_id, scheduled = str(data.get("doctor_id", "")), str(data.get("scheduled_at", ""))
+        if g.role != "patient":
+            return jsonify({"error": "Only patient accounts can request appointments."}), 403
         if not ObjectId.is_valid(doctor_id) or not scheduled:
             return jsonify({"error": "A valid doctor_id and scheduled_at are required."}), 400
+        try:
+            scheduled_dt = datetime.fromisoformat(scheduled.replace("Z", "+00:00"))
+            if scheduled_dt.tzinfo is None:
+                return jsonify({"error": "scheduled_at must include a timezone."}), 400
+            if scheduled_dt <= datetime.now(timezone.utc):
+                return jsonify({"error": "Appointment time must be in the future."}), 400
+        except ValueError:
+            return jsonify({"error": "scheduled_at must be a valid ISO-8601 date-time."}), 400
         doctor = collection("users").find_one({"_id": ObjectId(doctor_id), "role": "doctor"})
         if not doctor:
             return jsonify({"error": "Doctor not found"}), 404
         appointment = {"patient_id": ObjectId(g.user_id), "doctor_id": ObjectId(doctor_id),
-                       "scheduled_at": scheduled, "status": "requested", "created_at": datetime.now(timezone.utc)}
+                       "scheduled_at": scheduled_dt.astimezone(timezone.utc), "status": "requested", "created_at": datetime.now(timezone.utc)}
         appointment["_id"] = collection("appointments").insert_one(appointment).inserted_id
         return jsonify({"appointment": serialize(appointment)}), 201
 
@@ -170,14 +183,21 @@ def create_app():
         docs = collection("appointments").find(query).sort("created_at", -1).limit(100)
         return jsonify({"appointments": [serialize(d) for d in docs]})
 
+    def authorized_socket_user(token, room):
+        payload = jwt.decode(token, os.environ["JWT_SECRET"], algorithms=["HS256"])
+        if not ObjectId.is_valid(room) or db is None:
+            raise jwt.InvalidTokenError("Invalid consultation room")
+        appointment = collection("appointments").find_one({"_id": ObjectId(room)})
+        if not appointment or str(appointment["patient_id"]) != payload.get("sub") and str(appointment["doctor_id"]) != payload.get("sub"):
+            raise jwt.InvalidTokenError("Not a consultation participant")
+        return payload
+
     @socketio.on("join_consultation")
     def join_consultation(data):
         token = (data or {}).get("token", "")
         room = str((data or {}).get("room", ""))
         try:
-            jwt.decode(token, os.environ["JWT_SECRET"], algorithms=["HS256"])
-            if not room or len(room) > 100:
-                return
+            authorized_socket_user(token, room)
             join_room(room)
             emit("peer_joined", {"room": room}, to=room, include_self=False)
         except jwt.InvalidTokenError:
@@ -190,8 +210,8 @@ def create_app():
         room = str(payload.get("room", ""))
         signal = payload.get("signal", {})
         try:
-            jwt.decode(token, os.environ["JWT_SECRET"], algorithms=["HS256"])
-            if room and isinstance(signal, dict) and signal.get("type") in ("offer", "answer", "ice"):
+            authorized_socket_user(token, room)
+            if isinstance(signal, dict) and signal.get("type") in ("offer", "answer", "ice"):
                 emit("webrtc_signal", {"signal": signal}, to=room, include_self=False)
         except jwt.InvalidTokenError:
             emit("signaling_error", {"error": "Authentication failed"})
