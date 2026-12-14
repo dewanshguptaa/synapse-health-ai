@@ -1,0 +1,47 @@
+name: Provision demo clinician
+
+on:
+  workflow_dispatch:
+    inputs:
+      doctor_name:
+        description: Demo clinician display name
+        required: true
+        type: string
+      doctor_email:
+        description: Demo clinician login email
+        required: true
+        type: string
+      doctor_specialty:
+        description: Specialty
+        required: false
+        default: General Practice
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install provisioning dependencies
+        run: python -m pip install pymongo werkzeug
+
+      - name: Create or update demo clinician
+        working-directory: backend
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_DB: synapse_health_ai
+          DOCTOR_NAME: ${{ inputs.doctor_name }}
+          DOCTOR_EMAIL: ${{ inputs.doctor_email }}
+          DOCTOR_PASSWORD: ${{ secrets.DOCTOR_PASSWORD }}
+          DOCTOR_SPECIALTY: ${{ inputs.doctor_specialty }}
+        run: python scripts/seed_doctor.py
