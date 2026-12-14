@@ -144,6 +144,8 @@ def create_app():
     @app.post("/api/symptoms/assess")
     @token_required
     def assess_symptoms():
+        if g.role != "patient":
+            return jsonify({"error": "Only patient accounts can submit symptom assessments."}), 403
         data = request.get_json(silent=True) or {}
         symptoms = str(data.get("symptoms", "")).strip()
         if len(symptoms) < 5 or len(symptoms) > 2000:
