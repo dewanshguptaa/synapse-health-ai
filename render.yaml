@@ -5,7 +5,7 @@ services:
     runtime: python
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn --worker-class eventlet -w 1 run:app
+    startCommand: gunicorn --worker-class gthread --workers 1 --threads 100 run:app
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
