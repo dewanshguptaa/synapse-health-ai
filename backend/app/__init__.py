@@ -80,7 +80,15 @@ def create_app():
         db = mongo[os.getenv("MONGODB_DB", "synapse_health_ai")]
     app.extensions["mongo_db"] = db
     if db is not None:
-        # Enforce one account per normalized email address.
+        # Enforce one account per normalized email address. Replace an older
+        # non-unique index with the same name before creating the unique index.
+        indexes = {index["name"]: index for index in db.users.list_indexes()}
+        email_index = indexes.get("email_unique")
+        if email_index and (
+            dict(email_index.get("key", {})) != {"email": 1}
+            or not email_index.get("unique", False)
+        ):
+            db.users.drop_index("email_unique")
         db.users.create_index("email", unique=True, name="email_unique")
 
     def collection(name):
