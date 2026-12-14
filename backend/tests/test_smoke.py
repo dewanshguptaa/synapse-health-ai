@@ -32,3 +32,28 @@ def test_access_tokens_expire_and_validate_claims(monkeypatch):
         assert False, "Expired token should be rejected"
     except jwt.ExpiredSignatureError:
         pass
+
+
+def test_private_endpoints_require_authentication(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "test-secret-with-sufficient-length")
+    client = create_app().test_client()
+
+    assert client.get("/api/me").status_code == 401
+    assert client.get("/api/assessments").status_code == 401
+    assert client.post(
+        "/api/symptoms/assess",
+        json={"symptoms": "A mild headache since yesterday"},
+    ).status_code == 401
+
+
+def test_invalid_bearer_token_is_rejected(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "test-secret-with-sufficient-length")
+    client = create_app().test_client()
+
+    response = client.get(
+        "/api/me",
+        headers={"Authorization": "Bearer definitely-not-a-valid-token"},
+    )
+
+    assert response.status_code == 401
+    assert response.json["error"] == "Invalid or expired token"
