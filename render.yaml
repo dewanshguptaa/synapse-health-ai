@@ -1,6 +1,7 @@
 services:
   - type: web
     name: synapse-health-ai-api
+    plan: free
     runtime: python
     rootDir: backend
     buildCommand: pip install -r requirements.txt
@@ -19,6 +20,7 @@ services:
 
   - type: web
     name: synapse-health-ai-frontend
+    plan: free
     runtime: node
     rootDir: frontend
     buildCommand: npm install && npm run build
