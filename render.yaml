@@ -16,3 +16,15 @@ services:
         value: synapse_health_ai
       - key: FRONTEND_ORIGIN
         sync: false
+
+  - type: web
+    name: synapse-health-ai-frontend
+    runtime: node
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: NEXT_PUBLIC_API_URL
+        sync: false
