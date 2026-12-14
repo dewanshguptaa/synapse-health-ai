@@ -203,6 +203,26 @@ def create_app():
         docs = collection("appointments").find(query).sort("created_at", -1).limit(100)
         return jsonify({"appointments": [serialize(d) for d in docs]})
 
+    @app.patch("/api/appointments/<appointment_id>")
+    @token_required
+    def update_appointment(appointment_id):
+        if g.role != "doctor":
+            return jsonify({"error": "Only clinician accounts can update appointment requests."}), 403
+        if not ObjectId.is_valid(appointment_id):
+            return jsonify({"error": "Invalid appointment id."}), 400
+        data = request.get_json(silent=True) or {}
+        status = str(data.get("status", "")).lower()
+        if status not in ("accepted", "declined"):
+            return jsonify({"error": "Status must be accepted or declined."}), 400
+        result = collection("appointments").update_one(
+            {"_id": ObjectId(appointment_id), "doctor_id": ObjectId(g.user_id), "status": "requested"},
+            {"$set": {"status": status, "updated_at": datetime.now(timezone.utc)}},
+        )
+        if result.matched_count == 0:
+            return jsonify({"error": "Appointment not found or no longer awaiting a response."}), 404
+        appointment = collection("appointments").find_one({"_id": ObjectId(appointment_id)})
+        return jsonify({"appointment": serialize(appointment)})
+
     def authorized_socket_user(token, room):
         payload = decode_access_token(token)
         if not ObjectId.is_valid(room) or db is None:
