@@ -11,7 +11,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 from werkzeug.security import generate_password_hash, check_password_hash
 
-socketio = SocketIO(cors_allowed_origins=[])
+socketio = SocketIO(cors_allowed_origins=[], async_mode="threading")
 TOKEN_ISSUER = "synapse-health-ai"
 TOKEN_LIFETIME = timedelta(hours=12)
 
