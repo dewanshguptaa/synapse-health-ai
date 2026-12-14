@@ -51,11 +51,23 @@ Then run:
 python scripts/seed_doctor.py
 ```
 
-The script stores only a password hash. Do not paste database credentials into chat, commit them, or use this demo clinician workflow for real clinical services. Patients can then select a clinician, submit a future appointment request, and view its status in the app. Requests remain in `requested` state; clinician approval, scheduling availability and notifications are not implemented yet.
+The script stores only a password hash. Do not paste database credentials into chat, commit them, or use this demo clinician workflow for real clinical services. Patients can select a clinician, submit a future appointment request, and view its status. The assigned clinician can accept or decline requests. The app does not yet enforce clinician availability, prevent overlapping bookings, send notifications, or provide calendar synchronization.
+
+## Deployment on Render
+
+The root `render.yaml` defines separate API and frontend web services. Create a Blueprint deployment from this repository, then configure:
+
+- API `MONGODB_URI`: your Atlas connection string (Render secret; never commit it).
+- API `FRONTEND_ORIGIN`: the exact deployed frontend origin, including `https://`.
+- Frontend `NEXT_PUBLIC_API_URL`: the deployed API origin, without a trailing slash.
+- Confirm the Atlas Network Access rules permit connections from your hosting environment; prefer a narrowly scoped network rule over opening the database publicly.
+- After deployment, open `<API_ORIGIN>/api/health` and confirm `database` reports `connected`.
+
+The Render Blueprint provisions services; it does not prove that deployment or database connectivity has succeeded. Add the demo clinician using the secure provisioning steps above.
 
 ## Automated checks
 
-GitHub Actions runs the backend smoke and token-expiry tests on pushes and pull requests to `main`.
+GitHub Actions runs backend tests and frontend lint/build checks on pushes and pull requests to `main`. The latest verified run is linked from the repository Actions tab.
 
 ## Video calls
 The API provides authenticated Socket.IO signaling rooms for offer/answer/ICE exchange. WebRTC media is peer-to-peer; production deployments need STUN/TURN infrastructure. Configure a TURN server for reliable connectivity. Never expose TURN credentials in source control; use short-lived credentials issued by a backend.
