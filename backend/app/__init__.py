@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import jwt
@@ -12,6 +12,24 @@ from pymongo.errors import PyMongoError
 from werkzeug.security import generate_password_hash, check_password_hash
 
 socketio = SocketIO(cors_allowed_origins=[])
+TOKEN_ISSUER = "synapse-health-ai"
+TOKEN_LIFETIME = timedelta(hours=12)
+
+
+def create_access_token(user_id, role):
+    now = datetime.now(timezone.utc)
+    return jwt.encode(
+        {"sub": str(user_id), "role": role, "iat": now,
+         "exp": now + TOKEN_LIFETIME, "iss": TOKEN_ISSUER},
+        os.environ["JWT_SECRET"], algorithm="HS256"
+    )
+
+
+def decode_access_token(token):
+    return jwt.decode(
+        token, os.environ["JWT_SECRET"], algorithms=["HS256"],
+        issuer=TOKEN_ISSUER, options={"require": ["exp", "iat", "sub", "role", "iss"]}
+    )
 
 
 def serialize(doc):
@@ -32,11 +50,13 @@ def token_required(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
         header = request.headers.get("Authorization", "")
-        token = header.removeprefix("Bearer ").strip()
-        if not token:
+        scheme, separator, token = header.partition(" ")
+        if not separator or scheme.lower() != "bearer" or not token.strip():
             return jsonify({"error": "Authentication required"}), 401
         try:
-            payload = jwt.decode(token, os.environ["JWT_SECRET"], algorithms=["HS256"])
+            payload = decode_access_token(token.strip())
+            if not ObjectId.is_valid(payload["sub"]) or payload["role"] not in ("patient", "doctor"):
+                raise jwt.InvalidTokenError("Invalid token claims")
             g.user_id = payload["sub"]
             g.role = payload["role"]
         except (jwt.InvalidTokenError, KeyError):
@@ -93,7 +113,7 @@ def create_app():
         user_id = users.insert_one({"name": name, "email": normalized, "role": role,
                                     "password_hash": generate_password_hash(password),
                                     "created_at": datetime.now(timezone.utc)}).inserted_id
-        token = jwt.encode({"sub": str(user_id), "role": role}, os.environ["JWT_SECRET"], algorithm="HS256")
+        token = create_access_token(user_id, role)
         return jsonify({"token": token, "user": {"id": str(user_id), "name": name, "email": normalized, "role": role}}), 201
 
     @app.post("/api/auth/login")
@@ -104,7 +124,7 @@ def create_app():
         user = collection("users").find_one({"email": email})
         if not user or not check_password_hash(user["password_hash"], password):
             return jsonify({"error": "Invalid email or password"}), 401
-        token = jwt.encode({"sub": str(user["_id"]), "role": user["role"]}, os.environ["JWT_SECRET"], algorithm="HS256")
+        token = create_access_token(user["_id"], user["role"])
         return jsonify({"token": token, "user": serialize(user)})
 
     @app.get("/api/me")
@@ -184,7 +204,7 @@ def create_app():
         return jsonify({"appointments": [serialize(d) for d in docs]})
 
     def authorized_socket_user(token, room):
-        payload = jwt.decode(token, os.environ["JWT_SECRET"], algorithms=["HS256"])
+        payload = decode_access_token(token)
         if not ObjectId.is_valid(room) or db is None:
             raise jwt.InvalidTokenError("Invalid consultation room")
         appointment = collection("appointments").find_one({"_id": ObjectId(room)})
